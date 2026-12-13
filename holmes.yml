@@ -1,0 +1,13 @@
+---
+# HolmesGPT case study: runs the open-source agent ON the lab host as an
+# unprivileged user "holmes" (docker group, no sudo). The fault scripts,
+# their ground-truth log and root's processes are hidden from that user.
+#
+#   export ANTHROPIC_API_KEY=sk-ant-...
+#   ansible-playbook -i inventories/host-agents.ini holmes.yml      # same EC2
+#   ansible-playbook -i inventories/host-agents.ini holmes.yml -e holmes_state=absent
+- name: HolmesGPT on the lab host
+  hosts: lab
+  become: true
+  roles:
+    - holmesgpt

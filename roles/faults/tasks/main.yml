@@ -1,0 +1,29 @@
+---
+- name: Create fault scripts directory
+  ansible.builtin.file:
+    path: "{{ lab_dir }}/faults"
+    state: directory
+    mode: "0755"
+
+- name: Install fault scripts
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ lab_dir }}/faults/{{ item }}"
+    mode: "0755"
+  loop:
+    - common.sh
+    - s1-crawler.sh
+    - s2-memory-leak.sh
+    - s3-disk-fill.sh
+    - s4-bad-deploy.sh
+    - s5-scan.sh
+    - reset.sh
+    - status.sh
+
+- name: Create ground-truth log
+  ansible.builtin.file:
+    path: "{{ lab_log_dir }}/faults.log"
+    state: touch
+    mode: "0600"
+    modification_time: preserve
+    access_time: preserve

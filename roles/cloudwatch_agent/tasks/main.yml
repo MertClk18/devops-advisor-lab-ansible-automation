@@ -1,0 +1,40 @@
+---
+- name: Install CloudWatch agent (Amazon Linux / RHEL family)
+  when: ansible_os_family == "RedHat"
+  ansible.builtin.dnf:
+    name: amazon-cloudwatch-agent
+    state: present
+
+- name: Install CloudWatch agent (Ubuntu / Debian family)
+  when: ansible_os_family == "Debian"
+  vars:
+    cloudwatch_agent_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"
+  block:
+    - name: Download CloudWatch agent package
+      ansible.builtin.get_url:
+        url: "https://amazoncloudwatch-agent.s3.amazonaws.com/ubuntu/{{ cloudwatch_agent_arch }}/latest/amazon-cloudwatch-agent.deb"
+        dest: /tmp/amazon-cloudwatch-agent.deb
+        mode: "0644"
+
+    - name: Install CloudWatch agent package
+      ansible.builtin.apt:
+        deb: /tmp/amazon-cloudwatch-agent.deb
+
+- name: Write CloudWatch agent configuration
+  ansible.builtin.template:
+    src: cwagent-config.json.j2
+    dest: /opt/aws/amazon-cloudwatch-agent/etc/lab-config.json
+    mode: "0644"
+  notify: Reload CloudWatch agent
+
+- name: Check whether the agent is running
+  ansible.builtin.command: /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a status
+  register: cloudwatch_agent_status
+  changed_when: false
+
+- name: Start the agent if it is not running
+  ansible.builtin.command: >-
+    /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl
+    -a fetch-config -m ec2 -s -c file:/opt/aws/amazon-cloudwatch-agent/etc/lab-config.json
+  when: "'\"running\"' not in cloudwatch_agent_status.stdout"
+  changed_when: true

@@ -1,0 +1,17 @@
+# Managed by Ansible. Bans apply only to traffic forwarded to Docker
+# containers (DOCKER-USER), i.e. port 80; SSH to the host is not affected.
+mode: iptables
+update_frequency: 10s
+log_mode: file
+log_dir: /var/log/
+log_level: info
+api_url: http://127.0.0.1:8080/
+api_key: {{ crowdsec_bouncer_key }}
+disable_ipv6: true
+deny_action: DROP
+deny_log: true
+deny_log_prefix: "crowdsec: "
+iptables_chains:
+  - DOCKER-USER
+blacklists_ipv4: crowdsec-blacklists
+ipset_type: nethash

@@ -1,0 +1,7 @@
+[Unit]
+Description=Publish lab metrics (CloudWatch StatsD or syslog for Azure)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lab-metrics.sh

@@ -1,0 +1,39 @@
+{
+  "location": "__LOCATION__",
+  "kind": "Linux",
+  "properties": {
+    "dataSources": {
+      "syslog": [
+        {
+          "name": "labSyslog",
+          "streams": ["Microsoft-Syslog"],
+          "facilityNames": ["local0", "local1"],
+          "logLevels": ["Debug", "Info", "Notice", "Warning", "Error", "Critical", "Alert", "Emergency"]
+        }
+      ],
+      "performanceCounters": [
+        {
+          "name": "labPerf",
+          "streams": ["Microsoft-Perf"],
+          "samplingFrequencyInSeconds": 30,
+          "counterSpecifiers": [
+            "Processor(*)\\% Processor Time",
+            "Memory(*)\\% Used Memory",
+            "Memory(*)\\Available MBytes Memory",
+            "Logical Disk(*)\\% Used Space",
+            "Logical Disk(*)\\Disk Write Bytes/sec",
+            "Logical Disk(*)\\Disk Read Bytes/sec",
+            "Network(*)\\Total Bytes Transmitted",
+            "Network(*)\\Total Bytes Received"
+          ]
+        }
+      ]
+    },
+    "destinations": {
+      "logAnalytics": [{ "name": "labWorkspace", "workspaceResourceId": "__WS_ID__" }]
+    },
+    "dataFlows": [
+      { "streams": ["Microsoft-Syslog", "Microsoft-Perf"], "destinations": ["labWorkspace"] }
+    ]
+  }
+}

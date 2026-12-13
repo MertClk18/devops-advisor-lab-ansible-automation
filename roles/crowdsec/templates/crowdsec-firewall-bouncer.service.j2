@@ -1,0 +1,12 @@
+[Unit]
+Description=CrowdSec firewall bouncer (lab)
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+ExecStart=/usr/local/bin/crowdsec-firewall-bouncer -c /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

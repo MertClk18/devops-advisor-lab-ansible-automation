@@ -1,0 +1,43 @@
+---
+- name: Install Docker (Amazon Linux / RHEL family)
+  when: ansible_os_family == "RedHat"
+  block:
+    - name: Install docker package
+      ansible.builtin.dnf:
+        name: [docker, curl]
+        state: present
+
+    - name: Create CLI plugins directory
+      ansible.builtin.file:
+        path: /usr/local/lib/docker/cli-plugins
+        state: directory
+        mode: "0755"
+
+    - name: Install Docker Compose plugin
+      ansible.builtin.get_url:
+        url: "https://github.com/docker/compose/releases/download/{{ compose_version }}/docker-compose-linux-{{ ansible_architecture }}"
+        dest: /usr/local/lib/docker/cli-plugins/docker-compose
+        mode: "0755"
+
+- name: Install Docker (Ubuntu / Debian family)
+  when: ansible_os_family == "Debian"
+  ansible.builtin.apt:
+    name: [docker.io, docker-compose-v2, curl]
+    state: present
+    update_cache: true
+
+- name: Enable and start Docker
+  ansible.builtin.systemd_service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Add the SSH user to the docker group
+  ansible.builtin.user:
+    name: "{{ ansible_user }}"
+    groups: docker
+    append: true
+
+- name: Check Docker Compose
+  ansible.builtin.command: docker compose version
+  changed_when: false

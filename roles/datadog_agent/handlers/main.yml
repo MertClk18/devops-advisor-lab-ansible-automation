@@ -1,0 +1,5 @@
+---
+- name: Restart Datadog Agent
+  ansible.builtin.systemd_service:
+    name: datadog-agent
+    state: restarted

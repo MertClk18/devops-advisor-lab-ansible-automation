@@ -1,0 +1,31 @@
+---
+# Sets up the case-study workload on the EC2 instance:
+# Docker + nginx + app + PostgreSQL, CloudWatch agent, extra metrics, fault scripts.
+- name: AI SRE agent case study - lab server (AWS or Azure)
+  hosts: lab
+  become: true
+  roles:
+    - docker
+    - app_stack
+    - role: cloudwatch_agent
+      when: lab_platform == 'aws'
+    - role: datadog_agent
+      when: lab_platform == 'datadog'
+    - lab_metrics
+    - faults
+  post_tasks:
+    - name: Smoke test through nginx
+      ansible.builtin.uri:
+        url: http://127.0.0.1/health
+        status_code: 200
+      register: health
+      retries: 10
+      delay: 6
+      until: health.status == 200
+
+    - name: Done
+      ansible.builtin.debug:
+        msg:
+          - "Lab is up: http://{{ ansible_host }}/"
+          - "{{ 'Next: run azure/setup-monitoring.sh from your machine.' if lab_platform == 'azure' else 'Next: run datadog/monitors.py from your machine.' if lab_platform == 'datadog' else 'Next: run alarms.yml from your machine, then connect the alarms to your Agent Space.' }}"
+          - "Fault scripts: sudo {{ lab_dir }}/faults/<script>.sh   (ground truth: {{ lab_log_dir }}/faults.log)"

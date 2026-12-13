@@ -1,0 +1,97 @@
+# Managed by Ansible.
+name: lab
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: lab-postgres
+{% if lab_platform == 'datadog' %}
+    labels:
+      com.datadoghq.ad.logs: '[{"source": "postgresql", "service": "lab-postgres"}]'
+{% endif %}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_DB: lab
+      POSTGRES_PASSWORD: ${PG_SUPER_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    command: ["postgres", "-c", "max_connections=${PG_MAX_CONNECTIONS}", "-c", "log_min_duration_statement=5000"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d lab"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+{% if lab_platform == 'azure' %}
+      driver: syslog
+      options:
+        syslog-address: "unixgram:///run/systemd/journal/dev-log"
+        syslog-facility: local0
+        tag: lab_postgres
+{% elif lab_platform == 'datadog' %}
+      driver: json-file
+      options:
+        max-size: 50m
+{% else %}
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-create-group: "true"
+        awslogs-group: /lab/postgres
+{% endif %}
+
+  app:
+    image: lab-app:1.0
+    container_name: lab-app
+{% if lab_platform == 'datadog' %}
+    labels:
+      com.datadoghq.ad.logs: '[{"source": "python", "service": "lab-app"}]'
+{% endif %}
+    restart: always
+    mem_limit: ${APP_MEMORY_LIMIT}
+    env_file: app.env
+    volumes:
+      - {{ lab_state_dir }}/flags:/flags:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging:
+{% if lab_platform == 'azure' %}
+      driver: syslog
+      options:
+        syslog-address: "unixgram:///run/systemd/journal/dev-log"
+        syslog-facility: local0
+        tag: lab_app
+{% elif lab_platform == 'datadog' %}
+      driver: json-file
+      options:
+        max-size: 50m
+{% else %}
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-create-group: "true"
+        awslogs-group: /lab/app
+{% endif %}
+
+  nginx:
+    image: nginx:1.27
+    container_name: lab-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - {{ lab_log_dir }}/nginx:/var/log/nginx
+{% if lab_platform == 'azure' %}
+      # Host syslog socket: nginx also logs to syslog, which the Azure Monitor Agent collects.
+      - /run/systemd/journal/dev-log:/dev/log
+{% endif %}
+    depends_on:
+      - app
+
+volumes:
+  pgdata:

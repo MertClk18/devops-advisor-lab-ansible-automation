@@ -1,0 +1,13 @@
+# Managed by Ansible.
+model: {{ holmes_model }}
+toolsets:
+  docker/core:
+    enabled: true
+  bash:
+    # Default allowlist (read-only commands auto-approved; others ask).
+    # A "config: builtin_allowlist" block crashes holmesgpt 0.49.
+    enabled: true
+  kubernetes/core:
+    enabled: false
+  kubernetes/logs:
+    enabled: false

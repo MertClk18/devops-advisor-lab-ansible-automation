@@ -1,0 +1,27 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Ansible
+        run: |
+          pip install ansible-core
+          ansible-galaxy collection install -r requirements.yml
+      - name: Playbook syntax
+        run: |
+          cp inventories/aws.example.ini inventories/aws.ini
+          for pb in site.yml alarms.yml holmes.yml crowdsec.yml; do
+            ansible-playbook --syntax-check "$pb"
+          done
+      - name: Shell syntax
+        run: |
+          for f in roles/faults/files/*.sh roles/lab_metrics/files/*.sh local/*.sh azure/*.sh roles/holmesgpt/files/lab-holmes; do
+            bash -n "$f"
+          done
+      - name: Python syntax
+        run: python -m py_compile datadog/monitors.py roles/app_stack/files/app/app.py

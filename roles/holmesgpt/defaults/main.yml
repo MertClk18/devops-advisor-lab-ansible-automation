@@ -1,0 +1,9 @@
+---
+holmes_state: present
+holmes_user: holmes
+# LiteLLM model id. Change with -e holmes_model=... if your account uses another name.
+holmes_model: anthropic/claude-sonnet-5-5
+holmes_api_key: "{{ lookup('ansible.builtin.env', 'ANTHROPIC_API_KEY') }}"
+# Hide other users' processes from the holmes user (so it cannot see
+# "s1-crawler.sh" in ps). Reverted with holmes_state=absent.
+holmes_hidepid: true

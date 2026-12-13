@@ -1,0 +1,8 @@
+---
+crowdsec_state: present
+crowdsec_dir: /opt/crowdsec
+crowdsec_image: crowdsecurity/crowdsec:latest
+crowdsec_collections: "crowdsecurity/nginx crowdsecurity/base-http-scenarios crowdsecurity/http-cve"
+crowdsec_ban_duration: 5m
+crowdsec_bouncer_key: "{{ lookup('ansible.builtin.password', playbook_dir + '/credentials/crowdsec_bouncer length=40 chars=ascii_letters,digits') }}"
+crowdsec_bouncer_url: https://github.com/crowdsecurity/cs-firewall-bouncer/releases/latest/download/crowdsec-firewall-bouncer-linux-amd64.tgz

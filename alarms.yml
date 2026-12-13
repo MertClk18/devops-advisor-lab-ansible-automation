@@ -1,0 +1,141 @@
+---
+# Run from YOUR machine with AWS credentials (e.g. AWS_PROFILE=lab).
+# Creates log groups, metric filters and CloudWatch alarms for the lab.
+# Teardown:  ansible-playbook alarms.yml -e lab_state=absent
+
+- name: Read the instance ID
+  hosts: lab
+  gather_facts: false
+  tasks:
+    - name: Gather EC2 metadata
+      amazon.aws.ec2_metadata_facts:
+
+- name: CloudWatch log groups, metric filters and alarms
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    instance_id: "{{ hostvars[groups['lab'][0]]['ansible_ec2_instance_id'] }}"
+    log_metric_filters:
+      - name: lab-nginx-5xx
+        group: /lab/nginx/access
+        pattern: "{ $.status >= 500 }"
+        metric: Nginx5xx
+      - name: lab-nginx-404
+        group: /lab/nginx/access
+        pattern: "{ $.status = 404 }"
+        metric: Nginx404
+    alarms:
+      - name: lab-high-cpu
+        ns: CWAgent
+        metric: cpu_usage_active
+        stat: Average
+        op: GreaterThanThreshold
+        threshold: 80
+        periods: 2
+        dims: true
+        desc: CPU above 80% for 2 minutes on the lab instance
+      - name: lab-high-memory
+        ns: CWAgent
+        metric: mem_used_percent
+        stat: Average
+        op: GreaterThanThreshold
+        threshold: 85
+        periods: 2
+        dims: true
+        desc: Memory above 85% on the lab instance
+      - name: lab-disk-full
+        ns: CWAgent
+        metric: disk_used_percent
+        stat: Maximum
+        op: GreaterThanThreshold
+        threshold: 85
+        periods: 1
+        dims: true
+        desc: Root disk above 85% on the lab instance
+      - name: lab-pg-connections
+        ns: CWAgent
+        metric: pg_connections
+        stat: Maximum
+        op: GreaterThanOrEqualToThreshold
+        threshold: 15
+        periods: 1
+        dims: true
+        desc: PostgreSQL app connections near the limit (17)
+      - name: lab-app-restarts
+        ns: CWAgent
+        metric: app_restarts
+        stat: Sum
+        op: GreaterThanOrEqualToThreshold
+        threshold: 2
+        periods: 1
+        dims: true
+        desc: App container restarted 2+ times in a minute
+      - name: lab-nginx-5xx
+        ns: Lab/Nginx
+        metric: Nginx5xx
+        stat: Sum
+        op: GreaterThanOrEqualToThreshold
+        threshold: 20
+        periods: 1
+        dims: false
+        desc: 20+ HTTP 5xx responses per minute from nginx
+      - name: lab-nginx-404
+        ns: Lab/Nginx
+        metric: Nginx404
+        stat: Sum
+        op: GreaterThanOrEqualToThreshold
+        threshold: 50
+        periods: 1
+        dims: false
+        desc: 50+ HTTP 404 responses per minute from nginx (possible scanning)
+  tasks:
+    - name: Log groups
+      amazon.aws.cloudwatchlogs_log_group:
+        log_group_name: "{{ item }}"
+        retention: "{{ cw_log_retention_days }}"
+        region: "{{ aws_region }}"
+        state: "{{ lab_state }}"
+      loop: "{{ cw_log_groups }}"
+      when: lab_state == "present"
+
+    - name: Metric filters on the nginx access log
+      amazon.aws.cloudwatchlogs_log_group_metric_filter:
+        log_group_name: "{{ item.group }}"
+        filter_name: "{{ item.name }}"
+        filter_pattern: "{{ item.pattern }}"
+        metric_transformation:
+          metric_name: "{{ item.metric }}"
+          metric_namespace: Lab/Nginx
+          metric_value: "1"
+          default_value: 0
+        region: "{{ aws_region }}"
+        state: "{{ lab_state }}"
+      loop: "{{ log_metric_filters }}"
+
+    - name: Alarms
+      amazon.aws.cloudwatch_metric_alarm:
+        name: "{{ item.name }}"
+        description: "{{ item.desc }}"
+        namespace: "{{ item.ns }}"
+        metric_name: "{{ item.metric }}"
+        statistic: "{{ item.stat }}"
+        comparison: "{{ item.op }}"
+        threshold: "{{ item.threshold }}"
+        period: 60
+        evaluation_periods: "{{ item.periods }}"
+        dimensions: "{{ {'InstanceId': instance_id} if item.dims else omit }}"
+        treat_missing_data: notBreaching
+        region: "{{ aws_region }}"
+        state: "{{ lab_state }}"
+      loop: "{{ alarms }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Log groups (teardown, after filters are gone)
+      amazon.aws.cloudwatchlogs_log_group:
+        log_group_name: "{{ item }}"
+        region: "{{ aws_region }}"
+        state: absent
+      loop: "{{ cw_log_groups }}"
+      when: lab_state == "absent"

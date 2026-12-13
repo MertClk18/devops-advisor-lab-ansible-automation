@@ -1,0 +1,10 @@
+---
+# CrowdSec case study: rule-based detection + automatic ban (no LLM, no approval).
+# Engine in Docker, firewall bouncer on the host (DOCKER-USER chain, port 80 only).
+#   ansible-playbook -i inventories/host-agents.ini crowdsec.yml
+#   ansible-playbook -i inventories/host-agents.ini crowdsec.yml -e crowdsec_state=absent
+- name: CrowdSec on the lab host
+  hosts: lab
+  become: true
+  roles:
+    - crowdsec

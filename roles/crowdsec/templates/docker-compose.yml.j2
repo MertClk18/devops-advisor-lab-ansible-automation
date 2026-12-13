@@ -1,0 +1,23 @@
+# Managed by Ansible.
+services:
+  crowdsec:
+    image: {{ crowdsec_image }}
+    container_name: crowdsec
+    restart: unless-stopped
+    environment:
+      COLLECTIONS: "{{ crowdsec_collections }}"
+      # Pre-register the host firewall bouncer with a fixed key.
+      BOUNCER_KEY_firewall: "{{ crowdsec_bouncer_key }}"
+      # Only our own traffic: no community blocklist, no console.
+      DISABLE_ONLINE_API: "true"
+    volumes:
+      - ./acquis.d:/etc/crowdsec/acquis.d:ro
+      - ./profiles.yaml:/etc/crowdsec/profiles.yaml:ro
+      - {{ lab_log_dir }}/nginx:/var/log/lab/nginx:ro
+      - crowdsec-config:/etc/crowdsec
+      - crowdsec-data:/var/lib/crowdsec/data
+    ports:
+      - "127.0.0.1:8080:8080"
+volumes:
+  crowdsec-config:
+  crowdsec-data:

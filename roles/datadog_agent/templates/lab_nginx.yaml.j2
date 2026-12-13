@@ -1,0 +1,10 @@
+# Managed by Ansible. nginx writes JSON lines to files on the host.
+logs:
+  - type: file
+    path: {{ lab_log_dir }}/nginx/access.log
+    service: lab-nginx
+    source: lab-nginx
+  - type: file
+    path: {{ lab_log_dir }}/nginx/error.log
+    service: lab-nginx
+    source: lab-nginx-error

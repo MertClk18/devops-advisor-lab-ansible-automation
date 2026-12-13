@@ -1,0 +1,5 @@
+# Install on your own machine (control node):
+#   pip install -r requirements.txt
+ansible>=10
+boto3>=1.34
+botocore>=1.34

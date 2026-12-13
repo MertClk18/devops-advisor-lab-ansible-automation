@@ -1,0 +1,142 @@
+---
+- name: Remove HolmesGPT setup
+  when: holmes_state == 'absent'
+  block:
+    - name: Show root's processes to all users again
+      ansible.builtin.command: mount -o remount,hidepid=default /proc
+      changed_when: true
+    - name: Remove the hidepid line from fstab
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^proc\s+/proc\s+proc\s+.*hidepid'
+        state: absent
+    - name: Remove the holmes user and its files
+      ansible.builtin.user:
+        name: "{{ holmes_user }}"
+        state: absent
+        remove: true
+    - name: Remove the API key and the wrapper
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: [/etc/holmes, /usr/local/bin/lab-holmes]
+
+- name: Install HolmesGPT
+  when: holmes_state == 'present'
+  block:
+    - name: Check that the API key is set
+      ansible.builtin.assert:
+        that: holmes_api_key | length > 0
+        fail_msg: "export ANTHROPIC_API_KEY=... before running the playbook."
+
+    - name: Install pipx and script(1)
+      ansible.builtin.apt:
+        name: [pipx, bsdutils, acl]
+        state: present
+        update_cache: true
+
+    - name: Create the holmes user (docker group, no sudo)
+      ansible.builtin.user:
+        name: "{{ holmes_user }}"
+        groups: docker
+        append: true
+        shell: /bin/bash
+        create_home: true
+
+    # pipx would use the system Python (3.14 on Ubuntu 26.04), where only
+    # holmesgpt 0.34 installs and its Prometheus plugin crashes (pydantic v1).
+    # uv installs the latest release on its own Python 3.12.
+    - name: Install uv for the holmes user
+      ansible.builtin.shell: curl -LsSf https://astral.sh/uv/install.sh | sh
+      args:
+        creates: "/home/{{ holmes_user }}/.local/bin/uv"
+      become_user: "{{ holmes_user }}"
+
+    - name: Install HolmesGPT (latest) on Python 3.12
+      ansible.builtin.command: "/home/{{ holmes_user }}/.local/bin/uv tool install --python 3.12 holmesgpt"
+      args:
+        creates: "/home/{{ holmes_user }}/.local/bin/holmes"
+      become_user: "{{ holmes_user }}"
+
+    - name: Holmes config directory
+      ansible.builtin.file:
+        path: "/home/{{ holmes_user }}/.holmes"
+        state: directory
+        owner: "{{ holmes_user }}"
+        mode: "0700"
+
+    - name: Holmes config (docker + bash toolsets)
+      ansible.builtin.template:
+        src: config.yaml.j2
+        dest: "/home/{{ holmes_user }}/.holmes/config.yaml"
+        owner: "{{ holmes_user }}"
+        mode: "0600"
+
+    - name: API key directory
+      ansible.builtin.file:
+        path: /etc/holmes
+        state: directory
+        owner: root
+        group: "{{ holmes_user }}"
+        mode: "0750"
+
+    - name: API key (readable by holmes only)
+      ansible.builtin.copy:
+        dest: /etc/holmes/anthropic.env
+        content: |
+          ANTHROPIC_API_KEY={{ holmes_api_key }}
+          DISABLE_PROMETHEUS_TOOLSET=true
+        owner: root
+        group: "{{ holmes_user }}"
+        mode: "0640"
+      no_log: true
+
+    - name: Wrapper that records each session
+      ansible.builtin.copy:
+        src: lab-holmes
+        dest: /usr/local/bin/lab-holmes
+        mode: "0755"
+
+    # --- hide the answer key ---
+    - name: Fault scripts readable by root only
+      ansible.builtin.file:
+        path: "{{ lab_dir }}/faults"
+        state: directory
+        mode: "0700"
+        owner: root
+
+    - name: Ground-truth log readable by root only
+      ansible.builtin.file:
+        path: "{{ lab_log_dir }}/faults.log"
+        mode: "0600"
+        owner: root
+
+    - name: Hide other users' processes now
+      ansible.builtin.command: mount -o remount,hidepid=invisible /proc
+      when: holmes_hidepid
+      changed_when: true
+
+    - name: Keep hidepid after reboot
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^proc\s+/proc\s+proc'
+        line: "proc /proc proc defaults,hidepid=invisible 0 0"
+      when: holmes_hidepid
+
+    - name: Smoke test as the holmes user
+      ansible.builtin.shell: |
+        set -e
+        test ! -r {{ lab_dir }}/faults/s1-crawler.sh
+        test ! -r {{ lab_log_dir }}/faults.log
+        docker ps --format '{{ '{{' }}.Names{{ '}}' }}' | grep -q lab-app
+        ~/.local/bin/holmes version || ~/.local/bin/holmes --help >/dev/null
+      args:
+        executable: /bin/bash
+      become_user: "{{ holmes_user }}"
+      changed_when: false
+
+    - name: Next step
+      ansible.builtin.debug:
+        msg:
+          - "Run an investigation:  sudo -iu {{ holmes_user }} lab-holmes s1 \"<prompt>\""
+          - "Transcripts:           /home/{{ holmes_user }}/runs/"

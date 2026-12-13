@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Usage (as the holmes user):  lab-holmes <run-name> "<prompt>"
+# Runs HolmesGPT interactively and records the whole session, including the
+# approval prompts for commands, to ~/runs/<UTC time>-<run-name>.txt
+set -euo pipefail
+name=${1:?run name, e.g. s1}; shift
+prompt=${1:?prompt}
+set -a; . /etc/holmes/anthropic.env; set +a
+mkdir -p ~/runs
+out=~/runs/$(date -u +%Y%m%dT%H%M%SZ)-$name.txt
+echo "Recording to $out  (start $(date -u +%FT%TZ))"
+script -q -f -c "$HOME/.local/bin/holmes ask --interactive $(printf '%q' "$prompt")" "$out"
+echo "Finished $(date -u +%FT%TZ). Transcript: $out"

@@ -1,0 +1,69 @@
+---
+- name: Create lab directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ lab_dir }}"
+    - "{{ lab_dir }}/app"
+    - "{{ lab_dir }}/initdb"
+    - "{{ lab_dir }}/nginx"
+    - "{{ lab_log_dir }}"
+    - "{{ lab_log_dir }}/nginx"
+    - "{{ lab_log_dir }}/app"
+    - "{{ lab_state_dir }}"
+    - "{{ lab_state_dir }}/flags"
+
+- name: Copy application source
+  ansible.builtin.copy:
+    src: app/
+    dest: "{{ lab_dir }}/app/"
+    mode: "0644"
+  register: app_stack_src
+
+- name: Copy PostgreSQL init script
+  ansible.builtin.copy:
+    src: 01-app-role.sh
+    dest: "{{ lab_dir }}/initdb/01-app-role.sh"
+    mode: "0755"
+
+- name: Render compose, env and nginx files
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ lab_dir }}/{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: docker-compose.yml.j2, dest: docker-compose.yml, mode: "0644" }
+    - { src: compose.env.j2, dest: .env, mode: "0600" }
+    - { src: app.env.j2, dest: app.env, mode: "0600" }
+    - { src: app.env.j2, dest: app.env.good, mode: "0600" }
+    - { src: nginx.conf.j2, dest: nginx/nginx.conf, mode: "0644" }
+  register: app_stack_files
+
+- name: Check whether the app image exists
+  ansible.builtin.command: docker image inspect lab-app:1.0
+  register: app_stack_image
+  changed_when: false
+  failed_when: false
+
+- name: Build the app image
+  ansible.builtin.command: docker build -t lab-app:1.0 {{ lab_dir }}/app
+  environment:
+    DOCKER_BUILDKIT: "0"
+  when: app_stack_src.changed or app_stack_image.rc != 0
+  changed_when: true
+
+- name: Start the stack
+  ansible.builtin.command: docker compose up -d --remove-orphans
+  args:
+    chdir: "{{ lab_dir }}"
+  register: app_stack_compose_up
+  changed_when: "'Started' in app_stack_compose_up.stderr or 'Recreated' in app_stack_compose_up.stderr or 'Created' in app_stack_compose_up.stderr"
+
+- name: Recreate the app if its image or config changed
+  ansible.builtin.command: docker compose up -d --force-recreate app nginx
+  args:
+    chdir: "{{ lab_dir }}"
+  when: (app_stack_src.changed or app_stack_files.changed) and not app_stack_compose_up.changed
+  changed_when: true

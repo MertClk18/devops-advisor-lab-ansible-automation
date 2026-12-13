@@ -1,0 +1,42 @@
+# Managed by Ansible.
+worker_processes auto;
+error_log /var/log/nginx/error.log warn;
+{% if lab_platform == 'azure' %}
+error_log syslog:server=unix:/dev/log,facility=local1,tag=lab_nginx_error,nohostname warn;
+{% endif %}
+
+events { worker_connections 1024; }
+
+http {
+  # JSON access log: CloudWatch metric filters (AWS) and KQL alerts (Azure) parse $.status.
+  log_format json escape=json '{"time":"$time_iso8601","remote_addr":"$remote_addr",'
+    '"xff":"$http_x_forwarded_for","method":"$request_method","uri":"$request_uri",'
+    '"status":$status,"bytes":$body_bytes_sent,"request_time":$request_time,'
+    '"upstream_status":"$upstream_status","upstream_time":"$upstream_response_time",'
+    '"ua":"$http_user_agent"}';
+  access_log /var/log/nginx/access.log json;
+  # Same requests in the standard combined format, for CrowdSec's nginx parser.
+  access_log /var/log/nginx/access-combined.log combined;
+{% if lab_platform == 'azure' %}
+  # Same JSON lines to syslog -> Azure Monitor Agent -> Log Analytics (Syslog table).
+  access_log syslog:server=unix:/dev/log,facility=local1,tag=lab_nginx,nohostname json;
+{% endif %}
+
+  server {
+    listen 80;
+    server_name _;
+
+    # Re-resolve "app" through Docker DNS, so a recreated container
+    # (new IP) does not leave nginx pointing at the old address.
+    resolver 127.0.0.11 valid=10s;
+    set $app_upstream http://app:8000;
+
+    location / {
+      proxy_pass $app_upstream;
+      proxy_set_header Host $host;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_connect_timeout 3s;
+      proxy_read_timeout 15s;
+    }
+  }
+}

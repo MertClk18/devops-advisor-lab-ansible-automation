@@ -1,0 +1,80 @@
+---
+# Datadog Agent for the Bits AI SRE case study.
+# Telemetry is kept equal to the AWS lab: host metrics, the lab's StatsD
+# metrics, nginx/app/postgres logs. Container metrics, process and network
+# monitoring stay off, so Bits does not see OOM kills or per-container memory
+# that the AWS agent could not see either.
+- name: Check that the API key is set
+  ansible.builtin.assert:
+    that: datadog_api_key | length > 0
+    fail_msg: "Set DD_API_KEY in your shell before running the playbook."
+
+- name: Stop the CloudWatch agent (its StatsD listener also uses UDP 8125)
+  ansible.builtin.systemd_service:
+    name: amazon-cloudwatch-agent
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Check whether the Datadog Agent is installed
+  ansible.builtin.stat:
+    path: /opt/datadog-agent/bin/agent/agent
+  register: datadog_agent_bin
+
+- name: Install the Datadog Agent (official install script)
+  ansible.builtin.shell: |
+    set -o pipefail
+    curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh | bash
+  args:
+    executable: /bin/bash
+  environment:
+    DD_API_KEY: "{{ datadog_api_key }}"
+    DD_SITE: "{{ datadog_site }}"
+    DD_INSTALL_ONLY: "true"
+  when: not datadog_agent_bin.stat.exists
+  changed_when: true
+
+- name: Let the agent read Docker
+  ansible.builtin.user:
+    name: dd-agent
+    groups: docker
+    append: true
+  notify: Restart Datadog Agent
+
+- name: Write datadog.yaml
+  ansible.builtin.template:
+    src: datadog.yaml.j2
+    dest: /etc/datadog-agent/datadog.yaml
+    owner: dd-agent
+    group: dd-agent
+    mode: "0640"
+  notify: Restart Datadog Agent
+
+- name: Disable the Docker check (no container metrics, as in the AWS lab)
+  ansible.builtin.file:
+    path: /etc/datadog-agent/conf.d/docker.d/conf.yaml.default
+    state: absent
+  notify: Restart Datadog Agent
+
+- name: nginx log tailing config directory
+  ansible.builtin.file:
+    path: /etc/datadog-agent/conf.d/lab_nginx.d
+    state: directory
+    owner: dd-agent
+    group: dd-agent
+    mode: "0755"
+
+- name: Tail the nginx JSON access log and the error log
+  ansible.builtin.template:
+    src: lab_nginx.yaml.j2
+    dest: /etc/datadog-agent/conf.d/lab_nginx.d/conf.yaml
+    owner: dd-agent
+    group: dd-agent
+    mode: "0644"
+  notify: Restart Datadog Agent
+
+- name: Start the Datadog Agent
+  ansible.builtin.systemd_service:
+    name: datadog-agent
+    state: started
+    enabled: true

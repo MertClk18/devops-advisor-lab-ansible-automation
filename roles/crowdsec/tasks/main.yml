@@ -1,0 +1,138 @@
+---
+- name: Remove CrowdSec
+  when: crowdsec_state == 'absent'
+  block:
+    - name: Stop and disable the bouncer
+      ansible.builtin.systemd_service:
+        name: crowdsec-firewall-bouncer
+        state: stopped
+        enabled: false
+      failed_when: false
+    - name: Stop the engine and remove its volumes
+      ansible.builtin.command: docker compose down -v
+      args:
+        chdir: "{{ crowdsec_dir }}"
+      failed_when: false
+      changed_when: true
+    - name: Flush bans
+      ansible.builtin.shell: |
+        iptables -D DOCKER-USER -m set --match-set crowdsec-blacklists src -j DROP 2>/dev/null || true
+        ipset destroy crowdsec-blacklists 2>/dev/null || true
+      changed_when: true
+    - name: Remove files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ crowdsec_dir }}"
+        - /etc/crowdsec/bouncers
+        - /usr/local/bin/crowdsec-firewall-bouncer
+        - /etc/systemd/system/crowdsec-firewall-bouncer.service
+
+- name: Install CrowdSec
+  when: crowdsec_state == 'present'
+  block:
+    # nginx must write the combined-format log; nginx.conf is a single-file
+    # bind mount, so the container has to be recreated to see the new file.
+    - name: Render nginx.conf with the combined access log
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/roles/app_stack/templates/nginx.conf.j2"
+        dest: "{{ lab_dir }}/nginx/nginx.conf"
+        mode: "0644"
+      register: nginx_conf
+
+    - name: Recreate lab-nginx so it loads the new file
+      ansible.builtin.command: docker compose up -d --force-recreate --no-deps nginx
+      args:
+        chdir: "{{ lab_dir }}"
+      when: nginx_conf.changed
+      changed_when: true
+
+    - name: Packages for the bouncer
+      ansible.builtin.apt:
+        name: [ipset, iptables]
+        state: present
+
+    - name: CrowdSec directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - "{{ crowdsec_dir }}"
+        - "{{ crowdsec_dir }}/acquis.d"
+        - /etc/crowdsec/bouncers
+
+    - name: Engine files
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ crowdsec_dir }}/{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - { src: docker-compose.yml.j2, dest: docker-compose.yml }
+        - { src: acquis-lab.yaml.j2, dest: acquis.d/lab.yaml }
+        - { src: profiles.yaml.j2, dest: profiles.yaml }
+
+    - name: Start the engine
+      ansible.builtin.command: docker compose up -d --force-recreate
+      args:
+        chdir: "{{ crowdsec_dir }}"
+      changed_when: true
+
+    - name: Wait for the local API
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/health
+      register: lapi
+      until: lapi.status == 200
+      retries: 30
+      delay: 5
+
+    - name: Download the firewall bouncer
+      ansible.builtin.unarchive:
+        src: "{{ crowdsec_bouncer_url }}"
+        dest: /tmp
+        remote_src: true
+        list_files: true
+      register: bouncer_tgz
+
+    - name: Install the bouncer binary
+      ansible.builtin.shell: |
+        set -e
+        bin=$(find /tmp/crowdsec-firewall-bouncer-v* -maxdepth 1 -type f -name crowdsec-firewall-bouncer | head -1)
+        install -m 0755 "$bin" /usr/local/bin/crowdsec-firewall-bouncer
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Bouncer config
+      ansible.builtin.template:
+        src: bouncer.yaml.j2
+        dest: /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+        mode: "0600"
+      notify: Restart bouncer
+
+    - name: Bouncer service
+      ansible.builtin.template:
+        src: crowdsec-firewall-bouncer.service.j2
+        dest: /etc/systemd/system/crowdsec-firewall-bouncer.service
+        mode: "0644"
+      notify: Restart bouncer
+
+    - name: Start the bouncer
+      ansible.builtin.systemd_service:
+        name: crowdsec-firewall-bouncer
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: Show status
+      ansible.builtin.shell: |
+        docker exec crowdsec cscli collections list -o raw | head -20
+        docker exec crowdsec cscli bouncers list
+        tail -n 2 {{ lab_log_dir }}/nginx/access-combined.log || true
+      register: cs_status
+      changed_when: false
+
+    - name: Status
+      ansible.builtin.debug:
+        var: cs_status.stdout_lines

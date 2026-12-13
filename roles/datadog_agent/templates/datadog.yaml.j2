@@ -1,0 +1,25 @@
+# Managed by Ansible.
+api_key: {{ datadog_api_key }}
+site: {{ datadog_site }}
+hostname: {{ datadog_hostname }}
+tags:
+  - env:lab
+  - project:tez
+
+# DogStatsD on UDP 8125: lab-metrics.sh sends pg_connections, app_up, app_restarts.
+use_dogstatsd: true
+dogstatsd_port: 8125
+
+logs_enabled: true
+logs_config:
+  # Container stdout/stderr (lab-app, lab-postgres); service/source come from
+  # the container labels in docker-compose.yml.
+  container_collect_all: true
+
+# Keep telemetry equal to the AWS lab: no container metrics or events.
+container_exclude_metrics: "name:.*"
+process_config:
+  process_collection:
+    enabled: false
+apm_config:
+  enabled: false

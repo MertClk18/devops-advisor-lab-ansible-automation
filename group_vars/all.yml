@@ -1,0 +1,42 @@
+---
+# Target platform: "aws" (CloudWatch), "azure" (Azure Monitor Agent via syslog)
+# or "datadog" (Datadog Agent; reuses the EC2 instance).
+# Set per host in the inventory (see inventories/*.example.ini).
+lab_platform: aws
+
+# AWS region of the EC2 instance. Used by the Docker awslogs driver,
+# the CloudWatch agent and alarms.yml.
+aws_region: eu-central-1
+
+lab_dir: /opt/lab
+lab_log_dir: /var/log/lab
+lab_state_dir: /var/lib/lab
+
+# Docker Compose plugin (Amazon Linux only; Ubuntu uses its own package).
+compose_version: v2.29.7
+
+# Generated once and stored under ./credentials on your machine.
+pg_super_password: "{{ lookup('ansible.builtin.password', 'credentials/pg_super length=24 chars=ascii_letters,digits') }}"
+app_db_password: "{{ lookup('ansible.builtin.password', 'credentials/pg_app length=24 chars=ascii_letters,digits') }}"
+
+# Application tuning (kept small so faults show up quickly).
+pg_max_connections: 20        # 3 are reserved for superuser -> 17 for the app
+app_memory_limit: 256m
+app_search_delay_seconds: 2   # each /search holds a DB connection this long
+
+# CloudWatch
+cw_log_retention_days: 7
+cw_log_groups:
+  - /lab/nginx/access
+  - /lab/nginx/error
+  - /lab/app
+  - /lab/postgres
+
+# alarms.yml: "present" creates, "absent" removes (teardown)
+lab_state: present
+
+# Datadog (lab_platform=datadog). Keys come from your shell, never from git:
+#   export DD_API_KEY=...  DD_APP_KEY=...  DD_SITE=datadoghq.com
+datadog_api_key: "{{ lookup('ansible.builtin.env', 'DD_API_KEY') }}"
+datadog_site: "{{ lookup('ansible.builtin.env', 'DD_SITE') | default('datadoghq.com', true) }}"
+datadog_hostname: lab-ec2
